@@ -3,6 +3,9 @@ name: Build HackRF Info
 on:
   workflow_dispatch:
 
+env:
+  VERSION_STRING: n_261207
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -29,24 +32,25 @@ jobs:
       - name: List build outputs
         if: always()
         run: |
-          echo "== ppma ==";  find build -name '*.ppma' | sort
-          echo "== ppfw ==";  find build -name '*.ppfw.tar' -o -name '*.bin' | sort
-          echo "== hackrf_info ==" ; find build -iname '*hackrf_info*' | sort
+          echo "== ppma =="
+          find build -name '*.ppma' | sort
+          echo "== ppfw/bin =="
+          find build -name '*.ppfw.tar' -o -name '*.bin' | sort
+          echo "== hackrf_info =="
+          find build -iname '*hackrf_info*' | sort
 
       - name: Upload hackrf_info.ppma
         uses: actions/upload-artifact@v4
         with:
           name: hackrf_info-ppma
-          path: |
-            build/**/hackrf_info.ppma
+          path: build/**/hackrf_info.ppma
           if-no-files-found: warn
 
       - name: Upload all external apps (ppma)
         uses: actions/upload-artifact@v4
         with:
           name: all-ppma
-          path: |
-            build/**/*.ppma
+          path: build/**/*.ppma
           if-no-files-found: warn
 
       - name: Upload firmware
