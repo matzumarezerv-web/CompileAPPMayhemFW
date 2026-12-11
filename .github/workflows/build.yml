@@ -1,0 +1,60 @@
+name: Build HackRF Info
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3 python3-pip \
+            git wget xz-utils bzip2 dfu-util
+
+      - name: Build firmware and external apps
+        run: |
+          chmod +x ./mbt
+          ./mbt build --device hackrf-one -B build -G Ninja
+
+      - name: List build outputs
+        if: always()
+        run: |
+          echo "== ppma ==";  find build -name '*.ppma' | sort
+          echo "== ppfw ==";  find build -name '*.ppfw.tar' -o -name '*.bin' | sort
+          echo "== hackrf_info ==" ; find build -iname '*hackrf_info*' | sort
+
+      - name: Upload hackrf_info.ppma
+        uses: actions/upload-artifact@v4
+        with:
+          name: hackrf_info-ppma
+          path: |
+            build/**/hackrf_info.ppma
+          if-no-files-found: warn
+
+      - name: Upload all external apps (ppma)
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-ppma
+          path: |
+            build/**/*.ppma
+          if-no-files-found: warn
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            build/**/*.ppfw.tar
+            build/**/*.bin
+          if-no-files-found: warn
