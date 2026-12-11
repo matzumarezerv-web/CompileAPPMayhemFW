@@ -127,6 +127,7 @@ MEMORY
     ram_external_app_vdl2_rx               (rwx) : org = 0xAE160000, len = 32k
     ram_external_app_horus_rx              (rwx) : org = 0xAE170000, len = 32k
     ram_external_app_wspr_rx               (rwx) : org = 0xAE180000, len = 32k
+    ram_external_app_hackrf_info           (rwx) : org = 0xAE190000, len = 32k
 }
 
 SECTIONS

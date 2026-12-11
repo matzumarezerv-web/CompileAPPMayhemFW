@@ -450,6 +450,9 @@ set(EXTCPPSRC
 	external/horus_rx/main.cpp
 	external/horus_rx/ui_horus_rx.cpp
 	external/horus_rx/horus_v3.cpp
+
+	external/hackrf_info/main.cpp
+	external/hackrf_info/hackrf_info.cpp
 )
 
 set(EXTAPPLIST
@@ -559,6 +562,7 @@ set(EXTAPPLIST
 	vdl2_rx
 	subghz_chat
 	horus_rx
+	hackrf_info
 )
 
 
