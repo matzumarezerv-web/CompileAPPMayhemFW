@@ -462,6 +462,9 @@ set(EXTCPPSRC
 	external/dab_rx/dab_si.cpp
 	external/dab_rx/dab_pad.cpp
 	${COMMON}/dab/dab_common.cpp
+
+	external/hackrf_info/main.cpp
+	external/hackrf_info/hackrf_info.cpp
 )
 
 set(EXTAPPLIST
@@ -573,6 +576,7 @@ set(EXTAPPLIST
 	fileshare
 	horus_rx
 	dab_rx
+	hackrf_info
 )
 
 

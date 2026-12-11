@@ -129,6 +129,7 @@ MEMORY
     ram_external_app_wspr_rx               (rwx) : org = 0xAE180000, len = 32k
     ram_external_app_fileshare             (rwx) : org = 0xAE190000, len = 32k
     ram_external_app_dab_rx                (rwx) : org = 0xAE1A0000, len = 32k
+    ram_external_app_hackrf_info           (rwx) : org = 0xAE1B0000, len = 32k
 }
 
 SECTIONS
