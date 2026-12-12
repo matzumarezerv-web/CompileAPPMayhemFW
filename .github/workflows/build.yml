@@ -9,55 +9,77 @@ env:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    timeout-minutes: 150
 
     steps:
-      - name: Checkout (with submodules)
+      - name: Checkout ours
         uses: actions/checkout@v4
         with:
+          path: ours
           submodules: recursive
           fetch-depth: 0
+
+      - name: Checkout clean tag
+        uses: actions/checkout@v4
+        with:
+          ref: nightly-tag-2026-12-07
+          path: clean
+          submodules: recursive
+          fetch-depth: 1
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build python3 python3-pip \
-            git wget xz-utils bzip2 dfu-util
+          sudo apt-get install -y cmake ninja-build python3 python3-pip git wget xz-utils bzip2
+          pip install pyelftools
 
-      - name: Build firmware and external apps
+      - name: Build ours
+        working-directory: ours
         run: |
           chmod +x ./mbt
           ./mbt build --device hackrf-one -B build -G Ninja
 
-      - name: List build outputs
-        if: always()
+      - name: Build clean
+        working-directory: clean
         run: |
-          echo "== ppma =="
-          find build -name '*.ppma' | sort
-          echo "== ppfw/bin =="
-          find build -name '*.ppfw.tar' -o -name '*.bin' | sort
-          echo "== hackrf_info =="
-          find build -iname '*hackrf_info*' | sort
+          chmod +x ./mbt
+          ./mbt build --device hackrf-one -B build -G Ninja
 
-      - name: Upload hackrf_info.ppma
+      - name: Patch ppma to clean layout
+        shell: bash
+        run: |
+          set -eo pipefail
+          OURS_ELF=ours/build/firmware/application/application.elf
+          CLEAN_ELF=clean/build/firmware/application/application.elf
+          OURS_CALC=$(find ours/build -name calculator.ppma | head -1)
+          CLEAN_CALC=$(find clean/build -name calculator.ppma | head -1)
+          HI=$(find ours/build -name hackrf_info.ppma | head -1)
+          echo "ours calc:  $OURS_CALC"
+          echo "clean calc: $CLEAN_CALC"
+          echo "hackrf_info: $HI"
+          mkdir -p patched
+          python3 ours/.github/fix_ppma.py \
+            --ours-elf "$OURS_ELF" --clean-elf "$CLEAN_ELF" \
+            --out patched \
+            --selftest "$OURS_CALC" "$CLEAN_CALC" \
+            "$HI" | tee patched/report.txt
+          echo "== md5 (official calculator should be ab97292be616ce07c3d29d4da78734e9) =="
+          md5sum "$CLEAN_CALC" "$OURS_CALC" | tee -a patched/report.txt
+
+      - name: Upload patched hackrf_info
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: hackrf_info-ppma
-          path: build/**/hackrf_info.ppma
+          name: hackrf_info-patched
+          path: patched/
           if-no-files-found: warn
 
-      - name: Upload all external apps (ppma)
+      - name: Upload ours ppma and firmware
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: all-ppma
-          path: build/**/*.ppma
-          if-no-files-found: warn
-
-      - name: Upload firmware
-        uses: actions/upload-artifact@v4
-        with:
-          name: firmware
+          name: ours-build
           path: |
-            build/**/*.ppfw.tar
-            build/**/*.bin
+            ours/build/**/*.ppma
+            ours/build/**/*.ppfw.tar
           if-no-files-found: warn
