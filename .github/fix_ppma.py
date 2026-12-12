@@ -8,8 +8,9 @@ fix_ppma.py - переносит адреса внутри .ppma с раскла
   * равно адресу символа (бит Thumb сохраняется), или
   * указывает ВНУТРЬ объекта/функции того же размера в обеих сборках
     (например vtable+8): тогда сохраняется смещение внутри.
-Символы с одинаковыми именами сопоставляются по порядку адресов, если
-их число в обеих сборках совпадает.
+Символы с одинаковыми именами сопоставляются по порядку адресов, только
+если их число совпадает, а тип, секция и размер у каждой пары одинаковы.
+Поиск диапазона учитывает вложенность (берётся самый внутренний).
 Контрольная сумма: сумма всех 32-битных слов файла == 0 (mod 2^32).
 """
 import argparse
@@ -23,7 +24,7 @@ HEADER_SKIP = 0x50  # заголовок application_information_t не трог
 
 
 def load_syms(path):
-    """-> список (name, addr_without_thumb_bit, size)"""
+    """-> список (name, addr_without_thumb_bit, size, type, section)"""
     from elftools.elf.elffile import ELFFile
     out = []
     with open(path, 'rb') as f:
@@ -38,22 +39,29 @@ def load_syms(path):
                 continue
             if s['st_shndx'] == 'SHN_UNDEF':
                 continue
-            out.append((s.name, s['st_value'] & ~1, s['st_size']))
+            shndx = s['st_shndx']
+            try:
+                sec = elf.get_section(shndx).name if isinstance(shndx, int) else str(shndx)
+            except Exception:
+                sec = '?'
+            out.append((s.name, s['st_value'] & ~1, s['st_size'],
+                        s['st_info']['type'], sec))
     return out
 
 
 class Mapper:
     def __init__(self, ours, clean):
         og, cg = {}, {}
-        for n, a, sz in ours:
-            og.setdefault(n, []).append((a, sz))
-        for n, a, sz in clean:
-            cg.setdefault(n, []).append((a, sz))
+        for n, a, sz, ty, sec in ours:
+            og.setdefault(n, []).append((a, sz, ty, sec))
+        for n, a, sz, ty, sec in clean:
+            cg.setdefault(n, []).append((a, sz, ty, sec))
         self.exact = {}
         conflict = set()
-        self.skipped_names = 0
+        self.skipped_names = 0   # разное число символов с этим именем
+        self.rejected_names = 0  # не совпали тип/секция/размер
         self.paired_dups = 0
-        entries = {}  # oaddr -> (osize, caddr, csize)
+        entries = set()  # (oaddr, osize, caddr, csize); у одного адреса может быть несколько
         for name, ol in og.items():
             cl = cg.get(name)
             if not cl:
@@ -63,35 +71,58 @@ class Mapper:
             if len(ol) != len(cl):
                 self.skipped_names += 1
                 continue
-            if len(ol) > 1:
+            dup = len(ol) > 1
+            good = True
+            for (oa, osz, oty, osec), (ca, csz, cty, csec) in zip(ol, cl):
+                # тип и секция должны совпасть всегда;
+                # для дубликатов имён совпасть должен и размер
+                if oty != cty or osec != csec or (dup and osz != csz):
+                    good = False
+                    break
+            if not good:
+                self.rejected_names += 1
+                continue
+            if dup:
                 self.paired_dups += 1
-            for (oa, osz), (ca, csz) in zip(ol, cl):
+            for (oa, osz, _t1, _s1), (ca, csz, _t2, _s2) in zip(ol, cl):
                 if oa in self.exact and self.exact[oa] != ca:
                     conflict.add(oa)
                 self.exact[oa] = ca
-                entries[oa] = (osz, ca, csz)
+                entries.add((oa, osz, ca, csz))
         for oa in conflict:
             self.exact.pop(oa, None)
-            entries.pop(oa, None)
+        entries = {e for e in entries if e[0] not in conflict}
         self.conflicts = len(conflict)
         # диапазоны для указателей внутрь объектов (только если размер не менялся)
-        rng = sorted((oa, osz, ca) for oa, (osz, ca, csz) in entries.items()
-                     if osz > 0 and osz == csz)
+        # при одинаковом начале меньший (внутренний) объект идёт позже,
+        # поэтому при обходе с конца он находится первым
+        rng = sorted(((oa, osz, ca) for oa, osz, ca, csz in entries
+                      if osz > 0 and osz == csz),
+                     key=lambda r: (r[0], -r[1]))
         self.starts = [r[0] for r in rng]
         self.rng = rng
-        self.ours_sorted = sorted((a, sz, n) for n, a, sz in ours)
-        self.ours_starts = [x[0] for x in self.ours_sorted]
+        # prefmax[j] = максимальный конец среди rng[0..j]: если он <= a,
+        # то ни одна более ранняя запись не может содержать a
+        self.prefmax = []
+        m = 0
+        for oa, osz, ca in rng:
+            m = max(m, oa + osz)
+            self.prefmax.append(m)
+        allsyms = sorted((a, sz, n) for n, a, sz, _t, _s in ours)
+        self.ours_sorted = allsyms
+        self.ours_starts = [x[0] for x in allsyms]
 
     def translate(self, a):
-        """a - адрес без thumb-бита. -> новый адрес или None"""
+        """a - адрес без thumb-бита. -> новый адрес или None.
+        Ищем САМЫЙ ВНУТРЕННИЙ диапазон, содержащий a (учитывая вложенность)."""
         if a in self.exact:
             return self.exact[a]
-        i = bisect.bisect_right(self.starts, a) - 1
-        # смотрим несколько предыдущих записей: объекты могут вкладываться
-        for j in range(i, max(i - 16, -1), -1):
+        j = bisect.bisect_right(self.starts, a) - 1
+        while j >= 0 and self.prefmax[j] > a:
             oa, osz, ca = self.rng[j]
             if oa <= a < oa + osz:
                 return ca + (a - oa)
+            j -= 1
         return None
 
     def name_of(self, a):
@@ -158,9 +189,9 @@ def main():
     m = Mapper(ours, clean)
     shifted = sum(1 for k, v in m.exact.items() if k != v)
     print('symbols: ours=%d clean=%d exact=%d shifted=%d dup-names-paired=%d '
-          'skipped-names=%d conflicts=%d'
+          'skipped-names=%d rejected-names=%d conflicts=%d'
           % (len(ours), len(clean), len(m.exact), shifted,
-             m.paired_dups, m.skipped_names, m.conflicts))
+             m.paired_dups, m.skipped_names, m.rejected_names, m.conflicts))
 
     os.makedirs(args.out, exist_ok=True)
     ok = True
