@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build python3 python3-pip git wget xz-utils bzip2
+          sudo apt-get install -y cmake ninja-build python3 python3-pip git wget xz-utils bzip2 dfu-util
           pip install pyelftools
 
       - name: Build ours
