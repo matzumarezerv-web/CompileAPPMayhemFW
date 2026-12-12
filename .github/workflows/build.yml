@@ -58,6 +58,8 @@ jobs:
           echo "clean calc: $CLEAN_CALC"
           echo "hackrf_info: $HI"
           mkdir -p patched
+          cp "$OURS_CALC" patched/ours_calculator.ppma
+          cp "$CLEAN_CALC" patched/clean_calculator.ppma
           python3 ours/.github/fix_ppma.py \
             --ours-elf "$OURS_ELF" --clean-elf "$CLEAN_ELF" \
             --out patched \
